@@ -22,7 +22,7 @@ func renderOverview(result *model.ScanResult, width, height, scroll int) string 
 
 	if len(result.Agents) == 0 {
 		sb.WriteString(StyleMuted.Render("No agents detected.") + "\n")
-		return StyleBox.Width(width - 4).Render(strings.TrimRight(sb.String(), "\n"))
+		return StyleBox.Width(width - 2).Render(strings.TrimRight(sb.String(), "\n"))
 	}
 
 	// Build a set of config files per agent for MCP matching
@@ -97,7 +97,7 @@ func renderOverview(result *model.ScanResult, width, height, scroll int) string 
 	}
 
 	content := strings.TrimRight(sb.String(), "\n")
-	return StyleBox.Width(width - 4).Render(clip(content, height, scroll))
+	return StyleBox.Width(width - 2).Render(clip(content, height, scroll))
 }
 
 // clip returns the part of content visible in a box of the given outer height.

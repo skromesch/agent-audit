@@ -7,8 +7,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/skromesch/agent-audit/internal/model"
 )
 
@@ -97,7 +98,7 @@ func TestRenderSecurityEmpty(t *testing.T) {
 }
 
 func TestRenderTabBar(t *testing.T) {
-	bar := renderTabBar(0, 120)
+	bar := ansi.Strip(renderTabBar(0, 120))
 	if !strings.Contains(bar, "Overview") {
 		t.Error("tab bar should contain Overview")
 	}
@@ -132,13 +133,13 @@ func TestAppUpdateTabNavigation(t *testing.T) {
 	m, _ := app.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	app = m.(App)
 
-	m, _ = app.Update(tea.KeyMsg{Type: tea.KeyTab})
+	m, _ = app.Update(tea.KeyPressMsg{Code: tea.KeyTab})
 	app = m.(App)
 	if app.activeTab != 1 {
 		t.Errorf("activeTab = %d, want 1 after tab", app.activeTab)
 	}
 
-	m, _ = app.Update(tea.KeyMsg{Type: tea.KeyShiftTab})
+	m, _ = app.Update(tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
 	app = m.(App)
 	if app.activeTab != 0 {
 		t.Errorf("activeTab = %d, want 0 after shift+tab", app.activeTab)
@@ -147,7 +148,7 @@ func TestAppUpdateTabNavigation(t *testing.T) {
 
 func TestAppUpdateQuit(t *testing.T) {
 	app := *NewApp(sampleResult())
-	_, cmd := app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("q")})
+	_, cmd := app.Update(tea.KeyPressMsg{Code: 'q', Text: "q"})
 	if cmd == nil {
 		t.Error("q key should return a quit cmd")
 	}
@@ -155,7 +156,7 @@ func TestAppUpdateQuit(t *testing.T) {
 
 func TestAppViewLoading(t *testing.T) {
 	app := *NewApp(sampleResult())
-	out := app.View()
+	out := app.render()
 	if out != "Loading..." {
 		t.Errorf("View with zero width should return 'Loading...', got %q", out)
 	}
@@ -165,7 +166,7 @@ func TestAppViewWithSize(t *testing.T) {
 	app := *NewApp(sampleResult())
 	m, _ := app.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	app = m.(App)
-	out := app.View()
+	out := ansi.Strip(app.render())
 	if !strings.Contains(out, "Overview") {
 		t.Error("View should contain tab names")
 	}
@@ -189,7 +190,7 @@ func TestRenderActiveTabAllTabs(t *testing.T) {
 
 func TestAppUpdateExportKey(t *testing.T) {
 	app := *NewApp(sampleResult())
-	_, cmd := app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("e")})
+	_, cmd := app.Update(tea.KeyPressMsg{Code: 'e', Text: "e"})
 	if cmd != nil {
 		t.Error("e key should return nil cmd")
 	}
@@ -197,7 +198,7 @@ func TestAppUpdateExportKey(t *testing.T) {
 
 func TestAppUpdateRescanKey(t *testing.T) {
 	app := *NewApp(sampleResult())
-	_, cmd := app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("r")})
+	_, cmd := app.Update(tea.KeyPressMsg{Code: 'r', Text: "r"})
 	if cmd != nil {
 		t.Error("r key should return nil cmd")
 	}
@@ -206,7 +207,7 @@ func TestAppUpdateRescanKey(t *testing.T) {
 func TestEscLeavesDetailPane(t *testing.T) {
 	app := *NewApp(sampleResult())
 	app.activeTab, app.skillsFocus = 2, 1
-	m, _ := app.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	m, _ := app.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 	if m.(App).skillsFocus != 0 {
 		t.Error("esc should return focus to the list")
 	}
@@ -235,5 +236,18 @@ func TestDetailPaneWrapsOnCharacters(t *testing.T) {
 	out := buildMCPRightPane(model.MCPServer{Name: "x", Command: strings.Repeat("aéí", 40)}, 31, 30, 0)
 	if !utf8.ValidString(out) {
 		t.Error("wrapping split a multi-byte character")
+	}
+}
+
+func TestPanesFitTerminalWidth(t *testing.T) {
+	app := *NewApp(sampleResult())
+	for i := range tabs {
+		app.activeTab = i
+		if got := lipgloss.Width(app.renderActiveTab(100, 24)); got > 100 {
+			t.Errorf("tab %d is %d columns wide, want <= 100", i, got)
+		}
+	}
+	if got := lipgloss.Height(renderMCP(sampleResult(), 100, 24, 0, 0, 0)); got != 24 {
+		t.Errorf("MCP pane height = %d, want 24", got)
 	}
 }

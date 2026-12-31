@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/skromesch/agent-audit/internal/model"
 )
@@ -47,5 +47,5 @@ func renderSecurity(result *model.ScanResult, width, height, scroll int) string 
 	}
 	// Wrap before clipping so long paths count towards the visible height.
 	content := ansi.Hardwrap(strings.TrimRight(sb.String(), "\n"), width-6, true)
-	return StyleBox.Width(width - 4).Render(clip(content, height, scroll))
+	return StyleBox.Width(width - 2).Render(clip(content, height, scroll))
 }

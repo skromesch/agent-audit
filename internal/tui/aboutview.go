@@ -5,7 +5,7 @@ import (
 	"runtime/debug"
 	"strings"
 
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/lipgloss/v2"
 )
 
 // Version is set at build time via -ldflags "-X .../internal/tui.Version=...".
@@ -24,7 +24,7 @@ func BuildVersion() string {
 }
 
 func renderAbout(width, height int) string {
-	toolInfo := StyleBox.Width(width - 4).Render(
+	toolInfo := StyleBox.Width(width - 2).Render(
 		lipgloss.JoinVertical(lipgloss.Left,
 			StyleHeader.Render("agent-audit"),
 			StyleMuted.Render("Scan and audit AI agent configurations across tools"),
@@ -49,7 +49,7 @@ func renderAbout(width, height int) string {
 		)
 	}
 
-	keybindBox := StyleBox.Width(width - 4).Render(strings.TrimRight(kb.String(), "\n"))
+	keybindBox := StyleBox.Width(width - 2).Render(strings.TrimRight(kb.String(), "\n"))
 
 	return lipgloss.JoinVertical(lipgloss.Left, toolInfo, "", keybindBox)
 }

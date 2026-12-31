@@ -24,6 +24,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 ### Changed
 
 - Building from source requires Go 1.26+
+- The TUI runs on Bubble Tea v2 and Lip Gloss v2; list and detail panes no longer exceed the terminal width
 - `bypassPermissions` in Claude Code project settings is a warning: current versions ignore it there
 
 ### Fixed
