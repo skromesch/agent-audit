@@ -2,6 +2,8 @@ package tui
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/skromesch/agent-audit/internal/model"
@@ -78,8 +80,8 @@ func renderOverview(result *model.ScanResult, width, height, scroll int) string 
 			StyleMuted.Render(detail),
 		)
 		fmt.Fprintf(&sb, "  %-16s %s\n", "MCP Servers", StyleOK.Render(fmt.Sprintf("%d", mcpCount)))
-		for k, v := range a.Settings {
-			fmt.Fprintf(&sb, "  %-16s %s\n", k, StyleMuted.Render(v))
+		for _, k := range slices.Sorted(maps.Keys(a.Settings)) {
+			fmt.Fprintf(&sb, "  %-16s %s\n", k, StyleMuted.Render(a.Settings[k]))
 		}
 		fmt.Fprintf(&sb, "  %-16s %s\n", "Critical", StyleCritical.Render(fmt.Sprintf("%d", critCount)))
 		fmt.Fprintf(&sb, "  %-16s %s\n", "Warnings", StyleWarning.Render(fmt.Sprintf("%d", warnCount)))
@@ -95,24 +97,15 @@ func renderOverview(result *model.ScanResult, width, height, scroll int) string 
 	}
 
 	content := strings.TrimRight(sb.String(), "\n")
-	lines := strings.Split(content, "\n")
+	return StyleBox.Width(width - 4).Render(clip(content, height, scroll))
+}
 
-	// Clip to viewport: box borders take 2 rows.
-	available := height - 2
-	if available < 1 {
-		available = 1
-	}
-	if scroll+available > len(lines) {
-		scroll = len(lines) - available
-	}
-	if scroll < 0 {
-		scroll = 0
-	}
-	end := scroll + available
-	if end > len(lines) {
-		end = len(lines)
-	}
-	return StyleBox.Width(width - 4).Render(strings.Join(lines[scroll:end], "\n"))
+// clip returns the part of content visible in a box of the given outer height.
+func clip(content string, height, scroll int) string {
+	lines := strings.Split(content, "\n")
+	available := max(height-2, 1) // box borders take 2 rows
+	scroll = max(min(scroll, len(lines)-available), 0)
+	return strings.Join(lines[scroll:min(scroll+available, len(lines))], "\n")
 }
 
 func divider(label string, width int) string {

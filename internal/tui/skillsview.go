@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/skromesch/agent-audit/internal/model"
 )
 
@@ -222,20 +223,7 @@ func buildRightPane(sk model.Skill, width, height, scroll int) string {
 		}
 	}
 
-	// soft-wrap long lines at width
-	lines := strings.Split(content, "\n")
-	var wrapped []string
-	for _, line := range lines {
-		if len(line) <= width {
-			wrapped = append(wrapped, line)
-			continue
-		}
-		for len(line) > width {
-			wrapped = append(wrapped, line[:width])
-			line = line[width:]
-		}
-		wrapped = append(wrapped, line)
-	}
+	wrapped := strings.Split(ansi.Hardwrap(content, width, true), "\n")
 
 	// apply scroll offset
 	maxScroll := len(wrapped) - height

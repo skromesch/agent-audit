@@ -2,17 +2,17 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 
+	"github.com/skromesch/agent-audit/internal/model"
 	"github.com/skromesch/agent-audit/internal/report"
 	"github.com/skromesch/agent-audit/internal/scanner"
 	"github.com/skromesch/agent-audit/internal/tui"
 )
-
-// version is set at build time via -ldflags "-X main.version=...".
-var version = "dev"
 
 func main() {
 	var (
@@ -28,11 +28,9 @@ func main() {
 	flag.Parse()
 
 	if *versionFlag {
-		fmt.Println("agent-audit " + version)
+		fmt.Println("agent-audit " + tui.BuildVersion())
 		return
 	}
-
-	tui.Version = version
 
 	root := "."
 	if flag.NArg() > 0 {
@@ -63,48 +61,15 @@ func main() {
 		os.Exit(1)
 	}
 
-	if *jsonOut {
-		f, err := os.Create("report.json")
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
-		defer f.Close()
-		if err := report.WriteJSON(result, f); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
-		fmt.Println("report.json written")
+	switch {
+	case *jsonOut:
+		writeReport("report.json", result, report.WriteJSON)
 		return
-	}
-
-	if *markdownOut {
-		f, err := os.Create("report.md")
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
-		defer f.Close()
-		if err := report.WriteMarkdown(result, f); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
-		fmt.Println("report.md written")
+	case *markdownOut:
+		writeReport("report.md", result, report.WriteMarkdown)
 		return
-	}
-
-	if *htmlOut {
-		f, err := os.Create("report.html")
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
-		defer f.Close()
-		if err := report.WriteHTML(result, f); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
-		fmt.Println("report.html written")
+	case *htmlOut:
+		writeReport("report.html", result, report.WriteHTML)
 		return
 	}
 
@@ -113,4 +78,16 @@ func main() {
 		fmt.Fprintf(os.Stderr, "tui error: %v\n", err)
 		os.Exit(1)
 	}
+}
+
+func writeReport(name string, result *model.ScanResult, write func(*model.ScanResult, io.Writer) error) {
+	f, err := os.Create(name)
+	if err == nil {
+		err = errors.Join(write(result, f), f.Close())
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	fmt.Println(name + " written")
 }
