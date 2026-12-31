@@ -7,7 +7,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
-## [Unreleased]
+## [1.4.0] - 2026-12-31
 
 ### Security
 
@@ -24,6 +24,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 ### Changed
 
 - Building from source requires Go 1.26+
+- The TUI runs on Bubble Tea v2 and Lip Gloss v2; list and detail panes no longer exceed the terminal width
 - `bypassPermissions` in Claude Code project settings is a warning: current versions ignore it there
 
 ### Fixed
@@ -120,6 +121,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - **CI-friendly** — auto-falls back to JSON output when stdin is not a TTY
 - **Cross-platform** — Linux, macOS, Windows
 
+[1.4.0]: https://github.com/skromesch/agent-audit/releases/tag/v1.4.0
 [1.3.1]: https://github.com/skromesch/agent-audit/releases/tag/v1.3.1
 [1.3.0]: https://github.com/skromesch/agent-audit/releases/tag/v1.3.0
 [1.2.0]: https://github.com/skromesch/agent-audit/releases/tag/v1.2.0

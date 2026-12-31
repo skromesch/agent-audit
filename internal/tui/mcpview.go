@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/skromesch/agent-audit/internal/model"
 )
@@ -36,7 +36,7 @@ func renderMCP(result *model.ScanResult, width, height, cursor, focus, rightScro
 	if leftWidth > 44 {
 		leftWidth = 44
 	}
-	rightWidth := width - leftWidth - 2
+	rightWidth := width - leftWidth
 	innerHeight := height - 2
 
 	leftContent, selected := buildMCPLeftPane(servers, result.Agents, agentForSource, cursor, innerHeight)
@@ -50,8 +50,8 @@ func renderMCP(result *model.ScanResult, width, height, cursor, focus, rightScro
 		rightBorder = StyleBox.BorderForeground(colorAccent)
 	}
 
-	left := leftBorder.Width(leftWidth).Height(innerHeight).Render(leftContent)
-	right := rightBorder.Width(rightWidth).Height(innerHeight).Render(rightContent)
+	left := leftBorder.Width(leftWidth).Height(height).Render(leftContent)
+	right := rightBorder.Width(rightWidth).Height(height).Render(rightContent)
 
 	return lipgloss.JoinHorizontal(lipgloss.Top, left, right)
 }

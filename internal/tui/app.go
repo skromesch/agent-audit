@@ -5,8 +5,8 @@ import (
 	"os"
 	"strings"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/term"
 	"github.com/skromesch/agent-audit/internal/model"
 	"github.com/skromesch/agent-audit/internal/report"
@@ -40,7 +40,7 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		a.width = msg.Width
 		a.height = msg.Height
-	case tea.KeyMsg:
+	case tea.KeyPressMsg:
 		switch msg.String() {
 		case "q", "ctrl+c":
 			return a, tea.Quit
@@ -148,7 +148,13 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return a, nil
 }
 
-func (a App) View() string {
+func (a App) View() tea.View {
+	v := tea.NewView(a.render())
+	v.AltScreen = true
+	return v
+}
+
+func (a App) render() string {
 	if a.width == 0 {
 		return "Loading..."
 	}
@@ -218,8 +224,9 @@ func Run(result *model.ScanResult) error {
 	if !term.IsTerminal(os.Stdin.Fd()) {
 		return report.WriteJSON(result, os.Stdout)
 	}
+	setStyles(lipgloss.HasDarkBackground(os.Stdin, os.Stdout))
 	app := NewApp(result)
-	p := tea.NewProgram(app, tea.WithAltScreen())
+	p := tea.NewProgram(app)
 	_, err := p.Run()
 	return err
 }
