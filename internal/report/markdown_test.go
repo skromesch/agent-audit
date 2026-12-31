@@ -2,9 +2,11 @@ package report_test
 
 import (
 	"bytes"
+	"errors"
 	"strings"
 	"testing"
 
+	"github.com/skromesch/agent-audit/internal/model"
 	"github.com/skromesch/agent-audit/internal/report"
 )
 
@@ -23,5 +25,15 @@ func TestWriteMarkdown(t *testing.T) {
 	}
 	if !strings.Contains(out, "CRITICAL") {
 		t.Error("missing critical finding")
+	}
+}
+
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("disk full") }
+
+func TestWriteMarkdownReturnsWriteError(t *testing.T) {
+	if err := report.WriteMarkdown(&model.ScanResult{}, failingWriter{}); err == nil {
+		t.Error("expected write error")
 	}
 }

@@ -2,13 +2,15 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/skromesch/agent-audit/internal/model"
 )
 
-func renderSecurity(result *model.ScanResult, width, _ int) string {
+func renderSecurity(result *model.ScanResult, width, height, scroll int) string {
 	if result == nil || len(result.Findings) == 0 {
 		return StyleOK.Render("✓ No security findings.")
 	}
@@ -16,7 +18,13 @@ func renderSecurity(result *model.ScanResult, width, _ int) string {
 	var sb strings.Builder
 	sb.WriteString(StyleHeader.Render(fmt.Sprintf("Security Findings (%d)", len(result.Findings))) + "\n\n")
 
-	for _, f := range result.Findings {
+	rank := map[model.Severity]int{model.SeverityCritical: 0, model.SeverityWarning: 1, model.SeverityInfo: 2}
+	findings := slices.Clone(result.Findings)
+	slices.SortStableFunc(findings, func(a, b model.Finding) int {
+		return rank[a.Severity] - rank[b.Severity]
+	})
+
+	for _, f := range findings {
 		var severityStyle lipgloss.Style
 		icon := "ℹ"
 		switch f.Severity {
@@ -37,5 +45,7 @@ func renderSecurity(result *model.ScanResult, width, _ int) string {
 		)
 		fmt.Fprintf(&sb, "  %s\n\n", StyleMuted.Render(f.Path))
 	}
-	return StyleBox.Width(width - 4).Render(sb.String())
+	// Wrap before clipping so long paths count towards the visible height.
+	content := ansi.Hardwrap(strings.TrimRight(sb.String(), "\n"), width-6, true)
+	return StyleBox.Width(width - 4).Render(clip(content, height, scroll))
 }

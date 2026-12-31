@@ -19,6 +19,7 @@ type App struct {
 	width             int
 	height            int
 	overviewScroll    int
+	securityScroll    int
 	skillsCursor      int
 	skillsFocus       int // 0=left list, 1=right detail
 	skillsRightScroll int
@@ -51,7 +52,7 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				a.mcpFocus = 1
 			default:
 				a.activeTab = (a.activeTab + 1) % len(tabs)
-				a.overviewScroll = 0
+				a.overviewScroll, a.securityScroll = 0, 0
 				a.skillsCursor, a.skillsFocus, a.skillsRightScroll = 0, 0, 0
 				a.mcpCursor, a.mcpFocus, a.mcpRightScroll = 0, 0, 0
 			}
@@ -63,7 +64,7 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				a.mcpFocus = 0
 			default:
 				a.activeTab = (a.activeTab - 1 + len(tabs)) % len(tabs)
-				a.overviewScroll = 0
+				a.overviewScroll, a.securityScroll = 0, 0
 				a.skillsCursor, a.skillsFocus, a.skillsRightScroll = 0, 0, 0
 				a.mcpCursor, a.mcpFocus, a.mcpRightScroll = 0, 0, 0
 			}
@@ -75,7 +76,7 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				a.mcpFocus = 1
 				a.mcpRightScroll = 0
 			}
-		case "escape", "left", "h":
+		case "esc", "left", "h":
 			if a.activeTab == 2 && a.skillsFocus == 1 {
 				a.skillsFocus = 0
 			} else if a.activeTab == 1 && a.mcpFocus == 1 {
@@ -86,6 +87,10 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case 0:
 				if a.overviewScroll > 0 {
 					a.overviewScroll--
+				}
+			case 3:
+				if a.securityScroll > 0 {
+					a.securityScroll--
 				}
 			case 2:
 				if a.skillsFocus == 1 {
@@ -110,6 +115,8 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			switch a.activeTab {
 			case 0:
 				a.overviewScroll++
+			case 3:
+				a.securityScroll++
 			case 2:
 				if a.skillsFocus == 1 {
 					a.skillsRightScroll++
@@ -153,7 +160,7 @@ func (a App) View() string {
 
 	navHint := ""
 	switch a.activeTab {
-	case 0:
+	case 0, 3:
 		navHint = "  ↑↓:scroll"
 	case 2:
 		if a.skillsFocus == 0 {
@@ -185,7 +192,7 @@ func (a App) renderActiveTab(width, height int) string {
 	case 2:
 		return renderSkills(a.result, width, height, a.skillsCursor, a.skillsFocus, a.skillsRightScroll)
 	case 3:
-		return renderSecurity(a.result, width, height)
+		return renderSecurity(a.result, width, height, a.securityScroll)
 	case 4:
 		return renderAbout(width, height)
 	default:

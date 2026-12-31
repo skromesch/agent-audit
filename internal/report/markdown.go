@@ -1,6 +1,7 @@
 package report
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"strings"
@@ -8,7 +9,8 @@ import (
 	"github.com/skromesch/agent-audit/internal/model"
 )
 
-func WriteMarkdown(result *model.ScanResult, w io.Writer) error {
+func WriteMarkdown(result *model.ScanResult, out io.Writer) error {
+	w := &bytes.Buffer{}
 	fmt.Fprintf(w, "# agent-audit Report\n\n")
 	fmt.Fprintf(w, "**Root:** `%s`  \n", result.Root)
 	fmt.Fprintf(w, "**Scanned:** %s  \n\n", result.ScannedAt.Format("2006-01-02 15:04:05"))
@@ -54,5 +56,6 @@ func WriteMarkdown(result *model.ScanResult, w io.Writer) error {
 		fmt.Fprintf(w, "- %s **[%s]** `%s`: %s\n", icon, f.Severity, f.Path, f.Description)
 	}
 	fmt.Fprintln(w)
-	return nil
+	_, err := out.Write(w.Bytes())
+	return err
 }

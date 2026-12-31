@@ -2,9 +2,12 @@ package tui
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/skromesch/agent-audit/internal/model"
 )
 
@@ -182,32 +185,19 @@ func buildMCPRightPane(s model.MCPServer, width, height, scroll int) string {
 
 	if len(s.Headers) > 0 {
 		sb.WriteString("\n" + StyleMuted.Render("Headers:") + "\n")
-		for k, v := range s.Headers {
-			fmt.Fprintf(&sb, "  %s: %s\n", k, v)
+		for _, k := range slices.Sorted(maps.Keys(s.Headers)) {
+			fmt.Fprintf(&sb, "  %s: %s\n", k, s.Headers[k])
 		}
 	}
 
 	if len(s.Env) > 0 {
 		sb.WriteString("\n" + StyleMuted.Render("Environment:") + "\n")
-		for k, v := range s.Env {
-			fmt.Fprintf(&sb, "  %s = %s\n", k, v)
+		for _, k := range slices.Sorted(maps.Keys(s.Env)) {
+			fmt.Fprintf(&sb, "  %s = %s\n", k, s.Env[k])
 		}
 	}
 
-	lines := strings.Split(strings.TrimRight(sb.String(), "\n"), "\n")
-
-	var wrapped []string
-	for _, line := range lines {
-		if len(line) <= width {
-			wrapped = append(wrapped, line)
-			continue
-		}
-		for len(line) > width {
-			wrapped = append(wrapped, line[:width])
-			line = line[width:]
-		}
-		wrapped = append(wrapped, line)
-	}
+	wrapped := strings.Split(ansi.Hardwrap(strings.TrimRight(sb.String(), "\n"), width, true), "\n")
 
 	maxScroll := len(wrapped) - height
 	if maxScroll < 0 {

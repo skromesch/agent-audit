@@ -20,8 +20,8 @@ func (s *stubScanner) Scan(_ context.Context, _ string) (*scanner.ScannerResult,
 
 func TestOrchestratorMergesResults(t *testing.T) {
 	scanners := []scanner.Scanner{
-		&stubScanner{name: "a", findings: []model.Finding{{Tool: "a", Severity: model.SeverityInfo}}},
-		&stubScanner{name: "b", findings: []model.Finding{{Tool: "b", Severity: model.SeverityWarning}}},
+		&stubScanner{name: "a", findings: []model.Finding{{Tool: "a", Description: "a", Severity: model.SeverityInfo}}},
+		&stubScanner{name: "b", findings: []model.Finding{{Tool: "b", Description: "b", Severity: model.SeverityWarning}}},
 	}
 	orch := scanner.NewOrchestrator(scanners)
 	result, err := orch.Run(context.Background(), ".")

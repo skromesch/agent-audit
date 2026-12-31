@@ -1,11 +1,14 @@
 package tui
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 	"github.com/skromesch/agent-audit/internal/model"
 )
 
@@ -77,7 +80,7 @@ func TestRenderSkillsEmpty(t *testing.T) {
 }
 
 func TestRenderSecurity(t *testing.T) {
-	out := renderSecurity(sampleResult(), 80, 24)
+	out := renderSecurity(sampleResult(), 80, 24, 0)
 	if !strings.Contains(out, "CRITICAL") {
 		t.Error("security view should contain CRITICAL")
 	}
@@ -87,7 +90,7 @@ func TestRenderSecurity(t *testing.T) {
 }
 
 func TestRenderSecurityEmpty(t *testing.T) {
-	out := renderSecurity(&model.ScanResult{}, 80, 24)
+	out := renderSecurity(&model.ScanResult{}, 80, 24, 0)
 	if out == "" {
 		t.Error("empty security should return non-empty string")
 	}
@@ -197,5 +200,40 @@ func TestAppUpdateRescanKey(t *testing.T) {
 	_, cmd := app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("r")})
 	if cmd != nil {
 		t.Error("r key should return nil cmd")
+	}
+}
+
+func TestEscLeavesDetailPane(t *testing.T) {
+	app := *NewApp(sampleResult())
+	app.activeTab, app.skillsFocus = 2, 1
+	m, _ := app.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	if m.(App).skillsFocus != 0 {
+		t.Error("esc should return focus to the list")
+	}
+}
+
+func TestSecurityScrollsAndSortsBySeverity(t *testing.T) {
+	r := &model.ScanResult{}
+	for i := range 40 {
+		r.Findings = append(r.Findings, model.Finding{Severity: model.SeverityWarning, Description: fmt.Sprintf("warn-%d.", i), Path: strings.Repeat("/long", 40)})
+	}
+	r.Findings = append(r.Findings, model.Finding{Severity: model.SeverityCritical, Description: "crit"})
+
+	top := renderSecurity(r, 80, 20, 0)
+	if !strings.Contains(top, "crit") {
+		t.Error("critical findings should come first")
+	}
+	if got := lipgloss.Height(top); got > 20 {
+		t.Errorf("height = %d, want <= 20", got)
+	}
+	if !strings.Contains(renderSecurity(r, 80, 20, 1000), "warn-39.") {
+		t.Error("last finding should be reachable by scrolling")
+	}
+}
+
+func TestDetailPaneWrapsOnCharacters(t *testing.T) {
+	out := buildMCPRightPane(model.MCPServer{Name: "x", Command: strings.Repeat("aéí", 40)}, 31, 30, 0)
+	if !utf8.ValidString(out) {
+		t.Error("wrapping split a multi-byte character")
 	}
 }

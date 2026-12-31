@@ -93,3 +93,25 @@ func TestCheckPermissions(t *testing.T) {
 		})
 	}
 }
+
+func TestCheckPermissionsByFormat(t *testing.T) {
+	tests := []struct {
+		name, tool, path, content string
+		want                      int
+	}{
+		{"toml without spaces", "Codex", "config.toml", `approval_policy="never"`, 1},
+		{"toml comment", "Codex", "config.toml", `# sandbox_mode = "danger-full-access"`, 0},
+		{"broken toml comment", "Codex", "config.toml", "# sandbox_mode = \"danger-full-access\"\n[broken", 0},
+		{"yaml", "Continue.dev", "config.yaml", "allow_all: true # x", 1},
+		{"jsonc wildcard", "OpenCode", "opencode.jsonc", "{ // c\n\"permission\": \"allow\",}", 1},
+		{"opencode star", "OpenCode", "opencode.json", `{"permission": {"*": "allow"}}`, 1},
+		{"opencode ask", "OpenCode", "opencode.json", `{"permission": {"*": "ask"}}`, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := rules.CheckPermissions(tt.tool, tt.path, tt.content); len(got) != tt.want {
+				t.Errorf("got %d findings, want %d: %+v", len(got), tt.want, got)
+			}
+		})
+	}
+}

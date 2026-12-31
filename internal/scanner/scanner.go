@@ -2,6 +2,8 @@ package scanner
 
 import (
 	"context"
+	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -43,22 +45,25 @@ func (o *Orchestrator) Run(ctx context.Context, root string) (*model.ScanResult,
 		err error
 	}
 
-	ch := make(chan outcome, len(o.scanners))
+	// Indexed by scanner so the merged order is the same on every run.
+	outcomes := make([]outcome, len(o.scanners))
 	var wg sync.WaitGroup
 
-	for _, s := range o.scanners {
+	for i, s := range o.scanners {
 		wg.Add(1)
-		go func(s Scanner) {
+		go func(i int, s Scanner) {
 			defer wg.Done()
 			r, err := s.Scan(ctx, root)
-			ch <- outcome{r, err}
-		}(s)
+			outcomes[i] = outcome{r, err}
+		}(i, s)
 	}
 
 	wg.Wait()
-	close(ch)
 
-	for out := range ch {
+	// Several scanners read the same file (e.g. .mcp.json), so findings and
+	// files can repeat.
+	seen := map[string]bool{}
+	for _, out := range outcomes {
 		if out.err != nil {
 			continue // non-fatal: one scanner failure doesn't abort the scan
 		}
@@ -68,8 +73,21 @@ func (o *Orchestrator) Run(ctx context.Context, root string) (*model.ScanResult,
 		}
 		result.MCPServers = append(result.MCPServers, r.MCPServers...)
 		result.Skills = append(result.Skills, r.Skills...)
-		result.Findings = append(result.Findings, r.Findings...)
-		result.ConfigFiles = append(result.ConfigFiles, r.Files...)
+		for _, f := range r.Findings {
+			if f.Scope == "" {
+				f.Scope = scopeForPath(f.Path, root)
+			}
+			key := fmt.Sprint(f.Path, "\x00", f.Description, "\x00", f.Details)
+			if !seen[key] {
+				seen[key] = true
+				result.Findings = append(result.Findings, f)
+			}
+		}
+		for _, path := range r.Files {
+			if !slices.Contains(result.ConfigFiles, path) {
+				result.ConfigFiles = append(result.ConfigFiles, path)
+			}
+		}
 	}
 
 	return result, nil

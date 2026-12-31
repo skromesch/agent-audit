@@ -9,25 +9,27 @@ import (
 )
 
 // Version is set at build time via -ldflags "-X .../internal/tui.Version=...".
-// When empty (e.g. a plain `go build`), renderAbout falls back to the Go
-// module version (populated by `go install pkg@version`), then "(dev)".
 var Version = ""
 
-func renderAbout(width, height int) string {
-	version := Version
-	if version == "" {
-		version = "(dev)"
-		if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
-			version = info.Main.Version
-		}
+// BuildVersion returns the injected Version, falling back to the Go module
+// version (populated by `go install pkg@version`), then "(dev)".
+func BuildVersion() string {
+	if Version != "" {
+		return Version
 	}
+	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
+		return info.Main.Version
+	}
+	return "(dev)"
+}
 
+func renderAbout(width, height int) string {
 	toolInfo := StyleBox.Width(width - 4).Render(
 		lipgloss.JoinVertical(lipgloss.Left,
 			StyleHeader.Render("agent-audit"),
 			StyleMuted.Render("Scan and audit AI agent configurations across tools"),
 			"",
-			fmt.Sprintf("%-12s %s", "Version:", version),
+			fmt.Sprintf("%-12s %s", "Version:", BuildVersion()),
 			fmt.Sprintf("%-12s %s", "Module:", "github.com/skromesch/agent-audit"),
 		),
 	)

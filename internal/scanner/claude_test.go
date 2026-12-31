@@ -204,12 +204,12 @@ func TestClaudeScannerDetectsLocalMemoryAndBypassMode(t *testing.T) {
 	}
 	var bypass bool
 	for _, f := range result.Findings {
-		if f.Category == "permissions" && f.Severity == "CRITICAL" {
+		if f.Category == "permissions" && f.Severity == "WARNING" {
 			bypass = true
 		}
 	}
 	if !bypass {
-		t.Error("expected critical finding for defaultMode=bypassPermissions")
+		t.Error("expected warning finding for project-level defaultMode=bypassPermissions")
 	}
 }
 
