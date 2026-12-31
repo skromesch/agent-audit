@@ -7,7 +7,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
-## [Unreleased]
+## [1.4.0] - 2026-12-31
 
 ### Security
 
@@ -121,6 +121,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - **CI-friendly** — auto-falls back to JSON output when stdin is not a TTY
 - **Cross-platform** — Linux, macOS, Windows
 
+[1.4.0]: https://github.com/skromesch/agent-audit/releases/tag/v1.4.0
 [1.3.1]: https://github.com/skromesch/agent-audit/releases/tag/v1.3.1
 [1.3.0]: https://github.com/skromesch/agent-audit/releases/tag/v1.3.0
 [1.2.0]: https://github.com/skromesch/agent-audit/releases/tag/v1.2.0
