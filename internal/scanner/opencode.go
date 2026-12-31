@@ -8,6 +8,7 @@ import (
 
 	"github.com/skromesch/agent-audit/internal/model"
 	"github.com/skromesch/agent-audit/internal/rules"
+	"github.com/tidwall/jsonc"
 )
 
 type OpenCodeScanner struct{}
@@ -48,7 +49,7 @@ func (s *OpenCodeScanner) Scan(ctx context.Context, root string) (*ScannerResult
 		result.Findings = append(result.Findings, rules.CheckPermissions("OpenCode", path, content)...)
 
 		var raw map[string]json.RawMessage
-		if json.Unmarshal(data, &raw) == nil {
+		if json.Unmarshal(jsonc.ToJSON(data), &raw) == nil {
 			if m, ok := raw["model"]; ok {
 				var modelVal string
 				if json.Unmarshal(m, &modelVal) == nil {

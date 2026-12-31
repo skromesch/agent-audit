@@ -8,6 +8,7 @@ import (
 
 	"github.com/skromesch/agent-audit/internal/model"
 	"github.com/skromesch/agent-audit/internal/rules"
+	"github.com/tidwall/jsonc"
 )
 
 type GeminiScanner struct{}
@@ -51,7 +52,7 @@ func (s *GeminiScanner) Scan(ctx context.Context, root string) (*ScannerResult, 
 
 		if filepath.Base(path) == "settings.json" {
 			var raw map[string]json.RawMessage
-			if json.Unmarshal(data, &raw) == nil {
+			if json.Unmarshal(jsonc.ToJSON(data), &raw) == nil {
 				if m, ok := raw["model"]; ok {
 					// Current schema nests it as "model": {"name": ...};
 					// older settings files used a plain string.

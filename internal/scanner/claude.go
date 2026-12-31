@@ -3,8 +3,11 @@ package scanner
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	"github.com/skromesch/agent-audit/internal/model"
 	"github.com/skromesch/agent-audit/internal/rules"
@@ -56,7 +59,18 @@ func (s *ClaudeScanner) Scan(ctx context.Context, root string) (*ScannerResult, 
 		content := string(data)
 
 		result.Findings = append(result.Findings, rules.ScanForSecrets(path, content)...)
-		result.Findings = append(result.Findings, rules.CheckPermissions("Claude Code", path, content)...)
+		perms := rules.CheckPermissions("Claude Code", path, content)
+		if scopeForPath(path, root) == "project" {
+			// Current Claude Code versions ignore bypassPermissions in project
+			// settings, so a repository can't grant it to itself.
+			for i := range perms {
+				if strings.Contains(perms[i].Description, "bypassPermissions") {
+					perms[i].Severity = model.SeverityWarning
+					perms[i].Description += " — ignored in project settings by current versions"
+				}
+			}
+		}
+		result.Findings = append(result.Findings, perms...)
 
 		base := filepath.Base(path)
 		if base == "settings.json" || base == "settings.local.json" || base == "managed-settings.json" {
@@ -115,8 +129,8 @@ func checkClaudeHooks(raw map[string]json.RawMessage, path string) []model.Findi
 		return nil
 	}
 	var findings []model.Finding
-	for event, matchers := range events {
-		for _, matcher := range matchers {
+	for _, event := range slices.Sorted(maps.Keys(events)) {
+		for _, matcher := range events[event] {
 			for _, h := range matcher.Hooks {
 				if h.Type != "command" || h.Command == "" {
 					continue

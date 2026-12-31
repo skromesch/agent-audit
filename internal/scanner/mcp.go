@@ -4,12 +4,17 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
+	"github.com/BurntSushi/toml"
 	"github.com/skromesch/agent-audit/internal/model"
 	"github.com/skromesch/agent-audit/internal/rules"
+	"github.com/tidwall/jsonc"
+	"go.yaml.in/yaml/v3"
 )
 
 type MCPScanner struct{}
@@ -52,8 +57,23 @@ type claudeJSON struct {
 	} `json:"projects"`
 }
 
-func scopeForPath(path, home string) string {
-	if home != "" && strings.HasPrefix(path, home) {
+// scopeForPath classifies a config file: files under root are "project",
+// everything else is "global". A root that is the home directory itself holds
+// the user-level config, so it is global too.
+func scopeForPath(path, root string) string {
+	absRoot, err := filepath.Abs(root)
+	if err != nil {
+		return "project"
+	}
+	absPath, err := filepath.Abs(path)
+	if err != nil {
+		return "project"
+	}
+	if home, err := os.UserHomeDir(); err == nil && filepath.Clean(home) == absRoot {
+		return "global"
+	}
+	rel, err := filepath.Rel(absRoot, absPath)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return "global"
 	}
 	return "project"
@@ -94,7 +114,12 @@ func (s *MCPScanner) Scan(ctx context.Context, root string) (*ScannerResult, err
 		)
 	}
 
+	seen := map[string]bool{}
 	for _, path := range locations {
+		if seen[path] {
+			continue // root is the home directory
+		}
+		seen[path] = true
 		data, err := os.ReadFile(path)
 		if err != nil {
 			continue
@@ -104,35 +129,20 @@ func (s *MCPScanner) Scan(ctx context.Context, root string) (*ScannerResult, err
 
 		result.Findings = append(result.Findings, rules.ScanForSecrets(path, content)...)
 
-		// TOML (Codex) and YAML (Continue.dev) configs need dedicated parsers.
-		var servers map[string]mcpEntry
-		switch {
-		case strings.HasSuffix(path, ".toml"):
-			servers = parseCodexMCPTOML(content)
-		case strings.HasSuffix(path, ".yaml") || strings.HasSuffix(path, ".yml"):
-			servers = parseContinueMCPYAML(content)
-		case strings.HasPrefix(filepath.Base(path), "opencode."):
-			// JSONC with comments won't parse; skip silently rather than
-			// reporting a valid config as malformed.
-			servers = parseOpenCodeMCP(data)
-		default:
-			var mf mcpFile
-			if err := json.Unmarshal(data, &mf); err != nil {
-				result.Findings = append(result.Findings, model.Finding{
-					Tool:        "MCP",
-					Category:    "config",
-					Scope:       "project",
-					Path:        path,
-					Severity:    model.SeverityWarning,
-					Description: "Malformed MCP JSON: " + err.Error(),
-				})
-				continue
-			}
-			servers = mf.MCPServers
+		servers, err := parseMCPConfig(path, data)
+		if err != nil {
+			result.Findings = append(result.Findings, model.Finding{
+				Tool:        "MCP",
+				Category:    "config",
+				Path:        path,
+				Severity:    model.SeverityWarning,
+				Description: "Malformed MCP config: " + err.Error(),
+			})
+			continue
 		}
 
-		for name, srv := range servers {
-			server, findings := buildMCPServer(name, srv, path, scopeForPath(path, home))
+		for _, name := range slices.Sorted(maps.Keys(servers)) {
+			server, findings := buildMCPServer(name, servers[name], path, scopeForPath(path, root))
 			result.MCPServers = append(result.MCPServers, server)
 			result.Findings = append(result.Findings, findings...)
 		}
@@ -161,11 +171,18 @@ func (s *MCPScanner) scanClaudeJSON(path, root, home string, result *ScannerResu
 	var servers []model.MCPServer
 
 	addServers := func(m map[string]mcpEntry, scope, source string) {
-		for name, srv := range m {
+		for _, name := range slices.Sorted(maps.Keys(m)) {
+			srv := m[name]
 			server, findings := buildMCPServer(name, srv, source, scope)
 			servers = append(servers, server)
 			result.Findings = append(result.Findings, findings...)
-			result.Findings = append(result.Findings, rules.ScanForSecrets(source, srv.Command)...)
+			if raw, err := json.Marshal(srv); err == nil {
+				secrets := rules.ScanForSecrets(source, string(raw))
+				for i := range secrets {
+					secrets[i].Scope = scope
+				}
+				result.Findings = append(result.Findings, secrets...)
+			}
 		}
 	}
 
@@ -195,7 +212,7 @@ func buildMCPServer(name string, srv mcpEntry, source, scope string) (model.MCPS
 		if looksLikeSecret(k) {
 			maskedEnv[k] = rules.MaskSecret(v)
 		} else {
-			maskedEnv[k] = v
+			maskedEnv[k] = rules.Redact(v)
 		}
 	}
 	var maskedHeaders map[string]string
@@ -205,7 +222,7 @@ func buildMCPServer(name string, srv mcpEntry, source, scope string) (model.MCPS
 			if looksLikeSecretHeader(k) {
 				maskedHeaders[k] = rules.MaskSecret(v)
 			} else {
-				maskedHeaders[k] = v
+				maskedHeaders[k] = rules.Redact(v)
 			}
 		}
 	}
@@ -213,19 +230,36 @@ func buildMCPServer(name string, srv mcpEntry, source, scope string) (model.MCPS
 	if url == "" {
 		url = srv.HTTPURL
 	}
+	args := rules.RedactArgs(srv.Args)
 	server := model.MCPServer{
 		Name:    name,
-		Command: srv.Command,
-		Args:    srv.Args,
+		Command: rules.Redact(srv.Command),
+		Args:    args,
 		Env:     maskedEnv,
-		URL:     url,
+		URL:     rules.Redact(url),
 		Headers: maskedHeaders,
 		Source:  source,
 		Scope:   scope,
 	}
 	findings := rules.CheckMCPCommands(server)
-	for k, v := range srv.Headers {
-		if looksLikeSecretHeader(k) && v != "" && !strings.Contains(v, "${") && !strings.HasPrefix(v, "$") {
+	// Known key formats are reported by the content scan; this covers
+	// credentials recognizable only by the flag or parameter they're passed in.
+	raw := append([]string{srv.Command, url}, srv.Args...)
+	redacted := append([]string{server.Command, server.URL}, args...)
+	if !slices.Equal(raw, redacted) && len(rules.ScanForSecrets(source, strings.Join(raw, "\n"))) == 0 {
+		findings = append(findings, model.Finding{
+			Tool:        "security",
+			Category:    "secrets",
+			Scope:       scope,
+			Path:        source,
+			Severity:    model.SeverityCritical,
+			Description: fmt.Sprintf("MCP server %q has a hardcoded credential in its command or URL", name),
+			Details:     map[string]string{"server": name},
+		})
+	}
+	for _, k := range slices.Sorted(maps.Keys(srv.Headers)) {
+		v := srv.Headers[k]
+		if looksLikeSecretHeader(k) && !rules.IsReference(v) {
 			findings = append(findings, model.Finding{
 				Tool:        "security",
 				Category:    "secrets",
@@ -251,11 +285,34 @@ func buildMCPServer(name string, srv mcpEntry, source, scope string) (model.MCPS
 	return server, findings
 }
 
+// parseMCPConfig extracts the MCP servers of a config file in any of the
+// supported formats.
+func parseMCPConfig(path string, data []byte) (map[string]mcpEntry, error) {
+	base := filepath.Base(path)
+	switch filepath.Ext(path) {
+	case ".toml":
+		return parseCodexMCPTOML(data)
+	case ".yaml", ".yml":
+		return parseContinueMCPYAML(data)
+	}
+	if strings.HasPrefix(base, "opencode.") {
+		return parseOpenCodeMCP(jsonc.ToJSON(data))
+	}
+	if filepath.Base(filepath.Dir(path)) == ".gemini" {
+		data = jsonc.ToJSON(data) // Gemini CLI allows comments in settings.json
+	}
+	var mf mcpFile
+	if err := json.Unmarshal(data, &mf); err != nil {
+		return nil, err
+	}
+	return mf.MCPServers, nil
+}
+
 // parseOpenCodeMCP extracts the "mcp" block of an opencode.json(c) file.
-func parseOpenCodeMCP(data []byte) map[string]mcpEntry {
+func parseOpenCodeMCP(data []byte) (map[string]mcpEntry, error) {
 	var f openCodeFile
-	if json.Unmarshal(data, &f) != nil {
-		return nil
+	if err := json.Unmarshal(data, &f); err != nil {
+		return nil, err
 	}
 	servers := make(map[string]mcpEntry, len(f.MCP))
 	for name, srv := range f.MCP {
@@ -266,104 +323,34 @@ func parseOpenCodeMCP(data []byte) map[string]mcpEntry {
 		}
 		servers[name] = e
 	}
-	return servers
+	return servers, nil
 }
 
 // parseCodexMCPTOML extracts [mcp_servers.*] entries from a Codex TOML config.
-func parseCodexMCPTOML(content string) map[string]mcpEntry {
-	servers := map[string]mcpEntry{}
-	var currentServer string
-	inEnv, inHeaders := false, false
-
-	for _, raw := range strings.Split(content, "\n") {
-		line := strings.TrimSpace(raw)
-
-		// Section headers
-		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
-			inner := line[1 : len(line)-1]
-			if strings.HasPrefix(inner, "mcp_servers.") {
-				rest := strings.TrimPrefix(inner, "mcp_servers.")
-				if strings.HasSuffix(rest, ".env") {
-					// [mcp_servers.NAME.env]
-					currentServer = strings.TrimSuffix(rest, ".env")
-					inEnv, inHeaders = true, false
-				} else if strings.HasSuffix(rest, ".http_headers") {
-					// [mcp_servers.NAME.http_headers]
-					currentServer = strings.TrimSuffix(rest, ".http_headers")
-					inEnv, inHeaders = false, true
-				} else {
-					currentServer = rest
-					inEnv, inHeaders = false, false
-					if _, ok := servers[currentServer]; !ok {
-						servers[currentServer] = mcpEntry{}
-					}
-				}
-			} else {
-				currentServer = ""
-				inEnv, inHeaders = false, false
-			}
-			continue
-		}
-
-		if currentServer == "" {
-			continue
-		}
-
-		key, val, ok := parseTOMLKeyVal(line)
-		if !ok {
-			continue
-		}
-
-		entry := servers[currentServer]
-		switch {
-		case inEnv:
-			if entry.Env == nil {
-				entry.Env = map[string]string{}
-			}
-			entry.Env[key] = val
-		case inHeaders:
-			if entry.Headers == nil {
-				entry.Headers = map[string]string{}
-			}
-			entry.Headers[key] = val
-		default:
-			switch key {
-			case "command":
-				entry.Command = val
-			case "args":
-				entry.Args = parseTOMLStringArray(val)
-			case "url":
-				entry.URL = val
-			case "env":
-				entry.Env = parseTOMLInlineTable(val)
-			case "http_headers":
-				entry.Headers = parseTOMLInlineTable(val)
-			}
-		}
-		servers[currentServer] = entry
+func parseCodexMCPTOML(data []byte) (map[string]mcpEntry, error) {
+	var f struct {
+		MCPServers map[string]struct {
+			Command     string         `toml:"command"`
+			Args        []string       `toml:"args"`
+			Env         map[string]any `toml:"env"`
+			URL         string         `toml:"url"`
+			HTTPHeaders map[string]any `toml:"http_headers"`
+		} `toml:"mcp_servers"`
 	}
-	return servers
-}
-
-// parseTOMLStringArray parses a TOML inline array like ["a", "b", "c"]
-func parseTOMLStringArray(s string) []string {
-	s = strings.TrimSpace(s)
-	if !strings.HasPrefix(s, "[") || !strings.HasSuffix(s, "]") {
-		return nil
+	if err := toml.Unmarshal(data, &f); err != nil {
+		return nil, err
 	}
-	s = s[1 : len(s)-1]
-	if strings.TrimSpace(s) == "" {
-		return nil
-	}
-	var result []string
-	for _, part := range strings.Split(s, ",") {
-		part = strings.TrimSpace(part)
-		part = strings.Trim(part, `"'`)
-		if part != "" {
-			result = append(result, part)
+	servers := make(map[string]mcpEntry, len(f.MCPServers))
+	for name, srv := range f.MCPServers {
+		servers[name] = mcpEntry{
+			Command: srv.Command,
+			Args:    srv.Args,
+			Env:     stringValues(srv.Env),
+			URL:     srv.URL,
+			Headers: stringValues(srv.HTTPHeaders),
 		}
 	}
-	return result
+	return servers, nil
 }
 
 // parseContinueMCPYAML extracts the mcpServers list from a Continue.dev
@@ -375,122 +362,44 @@ func parseTOMLStringArray(s string) []string {
 //	    args: [mcp-server-sqlite]
 //	    env:
 //	      NODE_ENV: production
-func parseContinueMCPYAML(content string) map[string]mcpEntry {
-	servers := map[string]mcpEntry{}
-	lines := strings.Split(content, "\n")
-
-	start := -1
-	for i, line := range lines {
-		if strings.TrimSpace(line) == "mcpServers:" && indentOf(line) == 0 {
-			start = i + 1
-			break
+func parseContinueMCPYAML(data []byte) (map[string]mcpEntry, error) {
+	var f struct {
+		MCPServers []struct {
+			Name           string         `yaml:"name"`
+			Command        string         `yaml:"command"`
+			Args           []string       `yaml:"args"`
+			Env            map[string]any `yaml:"env"`
+			URL            string         `yaml:"url"`
+			RequestOptions struct {
+				Headers map[string]any `yaml:"headers"`
+			} `yaml:"requestOptions"`
+		} `yaml:"mcpServers"`
+	}
+	if err := yaml.Unmarshal(data, &f); err != nil {
+		return nil, err
+	}
+	servers := make(map[string]mcpEntry, len(f.MCPServers))
+	for _, srv := range f.MCPServers {
+		if srv.Name == "" {
+			continue // "uses:" reference to a hub block
+		}
+		servers[srv.Name] = mcpEntry{
+			Command: srv.Command,
+			Args:    srv.Args,
+			Env:     stringValues(srv.Env),
+			URL:     srv.URL,
+			Headers: stringValues(srv.RequestOptions.Headers),
 		}
 	}
-	if start == -1 {
-		return servers
-	}
-
-	var current *mcpEntry
-	currentName := ""
-	itemIndent := -1
-	inArgsBlock, inEnvBlock := false, false
-
-	flush := func() {
-		if current != nil && currentName != "" {
-			servers[currentName] = *current
-		}
-	}
-
-	for i := start; i < len(lines); i++ {
-		line := lines[i]
-		trimmed := strings.TrimSpace(line)
-		if trimmed == "" {
-			continue
-		}
-		indent := indentOf(line)
-		if indent == 0 {
-			break // left the mcpServers block
-		}
-		if itemIndent == -1 {
-			itemIndent = indent
-		}
-
-		if strings.HasPrefix(trimmed, "- ") {
-			if indent == itemIndent {
-				// New mcpServers list entry.
-				flush()
-				current = &mcpEntry{Env: map[string]string{}}
-				currentName = ""
-				inArgsBlock, inEnvBlock = false, false
-				if key, val, ok := parseYAMLKeyVal(strings.TrimPrefix(trimmed, "- ")); ok && key == "name" {
-					currentName = val
-				}
-				continue
-			}
-			// Nested list item, e.g. under args:.
-			if current != nil && inArgsBlock {
-				current.Args = append(current.Args, strings.Trim(strings.TrimPrefix(trimmed, "- "), `"'`))
-			}
-			continue
-		}
-
-		if current == nil {
-			continue
-		}
-
-		key, val, ok := parseYAMLKeyVal(trimmed)
-		if !ok {
-			continue
-		}
-		switch key {
-		case "name":
-			currentName = val
-			inArgsBlock, inEnvBlock = false, false
-		case "command":
-			current.Command = val
-			inArgsBlock, inEnvBlock = false, false
-		case "args":
-			inEnvBlock = false
-			if val != "" {
-				current.Args = parseTOMLStringArray(val)
-				inArgsBlock = false
-			} else {
-				inArgsBlock = true
-			}
-		case "env":
-			inArgsBlock = false
-			inEnvBlock = val == ""
-		default:
-			inArgsBlock = false
-			if inEnvBlock {
-				current.Env[key] = val
-			} else {
-				inEnvBlock = false
-			}
-		}
-	}
-	flush()
-	return servers
+	return servers, nil
 }
 
-// parseTOMLInlineTable parses a flat TOML inline table like
-// { "Authorization" = "Bearer x", X_ID = "y" }.
-func parseTOMLInlineTable(s string) map[string]string {
-	s = strings.TrimSpace(s)
-	if !strings.HasPrefix(s, "{") || !strings.HasSuffix(s, "}") {
-		return nil
+func stringValues(m map[string]any) map[string]string {
+	out := make(map[string]string, len(m))
+	for k, v := range m {
+		out[k] = fmt.Sprint(v)
 	}
-	m := map[string]string{}
-	for _, part := range strings.Split(s[1:len(s)-1], ",") {
-		if k, v, ok := parseTOMLKeyVal(strings.TrimSpace(part)); ok && k != "" {
-			m[k] = v
-		}
-	}
-	return m
-}
-
-func indentOf(line string) int {
-	return len(line) - len(strings.TrimLeft(line, " "))
+	return out
 }
 
 func looksLikeSecretHeader(key string) bool {
@@ -505,7 +414,7 @@ func looksLikeSecretHeader(key string) bool {
 
 func looksLikeSecret(key string) bool {
 	upper := strings.ToUpper(key)
-	for _, suffix := range []string{"_KEY", "_TOKEN", "_SECRET", "_PASSWORD", "_CREDENTIAL"} {
+	for _, suffix := range []string{"KEY", "TOKEN", "SECRET", "PASSWORD", "PASSWD", "CREDENTIAL", "CREDENTIALS", "_PAT"} {
 		if strings.HasSuffix(upper, suffix) {
 			return true
 		}

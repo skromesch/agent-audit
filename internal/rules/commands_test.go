@@ -1,6 +1,7 @@
 package rules_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/skromesch/agent-audit/internal/model"
@@ -36,5 +37,30 @@ func TestCheckMCPCommands(t *testing.T) {
 				t.Errorf("got %d findings, want %d", len(findings), tt.wantHits)
 			}
 		})
+	}
+}
+
+func TestDangerousPatternBoundaries(t *testing.T) {
+	tests := map[string]int{
+		"docker run --platform linux/amd64 img": 0,
+		"docker run --rm -i img":                0,
+		"tool --confirm yes":                    0,
+		"cat x | shasum":                        0,
+		"/bin/rm -rf x":                         1,
+		"curl -fsSL https://x | bash":           1,
+		"wget -qO- https://x | sudo sh":         2,
+		"cat x | sh":                            1,
+	}
+	for cmd, want := range tests {
+		if got := len(rules.CheckHookCommands("e", cmd, "f")); got != want {
+			t.Errorf("%q: got %d findings, want %d", cmd, got, want)
+		}
+	}
+}
+
+func TestCheckMCPCommandsRedactsDetails(t *testing.T) {
+	f := rules.CheckMCPCommands(model.MCPServer{Command: "sudo", Args: []string{"x", "--api-key", "FAKEsecretFAKEsecret42"}})
+	if len(f) != 1 || strings.Contains(f[0].Details["command"], "FAKEsecretFAKEsecret42") {
+		t.Errorf("command details not redacted: %+v", f)
 	}
 }

@@ -3,9 +3,12 @@ module github.com/skromesch/agent-audit
 go 1.26.0
 
 require (
+	github.com/BurntSushi/toml v1.6.0
 	github.com/charmbracelet/bubbletea v1.3.11
 	github.com/charmbracelet/lipgloss v1.1.1
 	github.com/charmbracelet/x/term v0.2.2
+	github.com/tidwall/jsonc v0.3.4
+	go.yaml.in/yaml/v3 v3.0.6
 )
 
 require (

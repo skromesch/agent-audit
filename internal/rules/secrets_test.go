@@ -1,6 +1,8 @@
 package rules_test
 
 import (
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/skromesch/agent-audit/internal/model"
@@ -75,13 +77,59 @@ func TestMaskSecret(t *testing.T) {
 		want string
 	}{
 		{"sk-proj-abc123def456", "sk-************f456"},
-		{"short", "shor************hort"},
-		{"ab", "ab************ab"},
+		{"abcdefg", "************"},
+		{"ab", "************"},
+		{"", "************"},
 	}
 	for _, c := range cases {
-		got := rules.MaskSecret(c.in)
-		if got == c.in {
-			t.Errorf("MaskSecret(%q) returned unmasked value", c.in)
+		if got := rules.MaskSecret(c.in); got != c.want {
+			t.Errorf("MaskSecret(%q) = %q, want %q", c.in, got, c.want)
 		}
+	}
+}
+
+func TestScanForSecretsByValue(t *testing.T) {
+	tests := []struct {
+		content string
+		want    int
+	}{
+		{`{"anthropic":{"type":"api","key":"sk-ant-api03-abcdefghijklmnop"}}`, 1},
+		{`{"apiKey": "abcdefghijklmnop1234"}`, 1},
+		{`{"apiKey": "ANTHROPIC_API_KEY"}`, 0},
+		{`see task-management-guidelines-for-teams`, 0},
+	}
+	for _, tt := range tests {
+		if got := len(rules.ScanForSecrets("f", tt.content)); got != tt.want {
+			t.Errorf("%s: got %d findings, want %d", tt.content, got, tt.want)
+		}
+	}
+}
+
+func TestRedact(t *testing.T) {
+	const secret = "FAKEsecretFAKEsecret42"
+	for _, in := range []string{
+		"run --api-key " + secret,
+		"run --token=" + secret,
+		"MY_TOKEN=" + secret + " run",
+		"https://h/mcp?api_key=" + secret + "&x=1",
+		"https://h/mcp?apiKey=" + secret,
+		"postgres://user:" + secret + "@host/db",
+		"X-Api-Key: " + secret,
+	} {
+		if got := rules.Redact(in); strings.Contains(got, secret) {
+			t.Errorf("Redact(%q) = %q", in, got)
+		}
+	}
+	for _, in := range []string{
+		"npx -y @scope/pkg", "--max-tokens 1000", "--token ${TOKEN}", "--token=$TOKEN",
+		"https://host:8080/path@v2", "--key /etc/ssl/key.pem",
+	} {
+		if got := rules.Redact(in); got != in {
+			t.Errorf("Redact(%q) = %q, want unchanged", in, got)
+		}
+	}
+	got := rules.RedactArgs([]string{"--password", "hunter2", "--token", "--verbose"})
+	if want := []string{"--password", "************", "--token", "--verbose"}; !slices.Equal(got, want) {
+		t.Errorf("RedactArgs = %v, want %v", got, want)
 	}
 }

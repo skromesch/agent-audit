@@ -1,12 +1,13 @@
 package scanner
 
 import (
-	"bufio"
 	"context"
+	"maps"
 	"os"
 	"path/filepath"
-	"strings"
+	"slices"
 
+	"github.com/BurntSushi/toml"
 	"github.com/skromesch/agent-audit/internal/model"
 	"github.com/skromesch/agent-audit/internal/rules"
 )
@@ -18,68 +19,36 @@ func NewCodexScanner() *CodexScanner { return &CodexScanner{} }
 func (s *CodexScanner) Name() string { return "Codex" }
 
 // parseCodexTOML extracts model, approval_policy and sandbox_mode from a
-// Codex config.toml. Top-level keys win; otherwise the first value found in a
-// [profiles.<name>] table (or the legacy [profile.<name>]) is used. The legacy
-// "approval" key is still accepted as approval_policy.
+// Codex config.toml. Top-level keys win; otherwise the first profile (by name)
+// under [profiles.<name>] or the legacy [profile.<name>] that sets the key is
+// used. The legacy "approval" key is still accepted as approval_policy.
 func parseCodexTOML(content string) map[string]string {
-	top := map[string]string{}
-	prof := map[string]string{}
-	section := "" // "" = top level, "profile" = inside a profile table, "other"
-	scanner := bufio.NewScanner(strings.NewReader(content))
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if strings.HasPrefix(line, "[") {
-			if strings.HasPrefix(line, "[profiles.") || strings.HasPrefix(line, "[profile.") {
-				section = "profile"
-			} else {
-				section = "other"
-			}
-			continue
-		}
-		key, val, ok := parseTOMLKeyVal(line)
-		if !ok {
-			continue
-		}
-		if key == "approval" {
-			key = "approval_policy"
-		}
-		if key != "model" && key != "approval_policy" && key != "sandbox_mode" {
-			continue
-		}
-		switch section {
-		case "":
-			top[key] = val
-		case "profile":
-			if _, seen := prof[key]; !seen {
-				prof[key] = val
+	var root map[string]any
+	if _, err := toml.Decode(content, &root); err != nil {
+		return nil // reported by the MCP scanner, which reads the same file
+	}
+	tables := []map[string]any{root}
+	for _, key := range []string{"profiles", "profile"} {
+		profiles, _ := root[key].(map[string]any)
+		for _, name := range slices.Sorted(maps.Keys(profiles)) {
+			if p, ok := profiles[name].(map[string]any); ok {
+				tables = append(tables, p)
 			}
 		}
 	}
-	for k, v := range prof {
-		if _, ok := top[k]; !ok {
-			top[k] = v
+	settings := map[string]string{}
+	for _, t := range tables {
+		for _, key := range []string{"model", "approval_policy", "approval", "sandbox_mode"} {
+			val, ok := t[key].(string)
+			if key == "approval" {
+				key = "approval_policy"
+			}
+			if _, seen := settings[key]; ok && !seen {
+				settings[key] = val
+			}
 		}
 	}
-	return top
-}
-
-// parseTOMLKeyVal parses a line like: key = "value" or key = value
-func parseTOMLKeyVal(line string) (key, value string, ok bool) {
-	idx := strings.IndexByte(line, '=')
-	if idx < 0 {
-		return "", "", false
-	}
-	key = strings.TrimSpace(line[:idx])
-	value = strings.TrimSpace(line[idx+1:])
-	// Strip surrounding quotes (and any trailing inline comment) if present.
-	// Both basic ("...") and literal ('...') TOML strings.
-	if len(value) >= 2 && (value[0] == '"' || value[0] == '\'') {
-		if end := strings.IndexByte(value[1:], value[0]); end >= 0 {
-			value = value[1 : end+1]
-		}
-	}
-	key = strings.Trim(key, `"`)
-	return key, value, true
+	return settings
 }
 
 func (s *CodexScanner) Scan(ctx context.Context, root string) (*ScannerResult, error) {

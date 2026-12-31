@@ -3,8 +3,10 @@ package scanner
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/skromesch/agent-audit/internal/model"
@@ -30,6 +32,9 @@ func (s *SkillsScanner) Scan(ctx context.Context, root string) (*ScannerResult, 
 	roots := []skillRootMeta{
 		{filepath.Join(root, "skills"), "", "project"},
 		{filepath.Join(root, ".claude", "skills"), "Claude Code", "project"},
+		{filepath.Join(root, ".agents", "skills"), "Codex", "project"},
+		{filepath.Join(root, ".cursor", "skills"), "Cursor", "project"},
+		{filepath.Join("/etc", "codex", "skills"), "Codex", "global"},
 	}
 	if home != "" {
 		roots = append(roots, skillRootMeta{filepath.Join(home, ".claude", "skills"), "Claude Code", "global"})
@@ -38,6 +43,8 @@ func (s *SkillsScanner) Scan(ctx context.Context, root string) (*ScannerResult, 
 		}
 		roots = append(roots, skillRootMeta{filepath.Join(home, ".codex", "skills"), "Codex", "global"})
 		roots = append(roots, skillRootMeta{filepath.Join(home, ".codex", "skills", ".system"), "Codex", "global"})
+		roots = append(roots, skillRootMeta{filepath.Join(home, ".agents", "skills"), "Codex", "global"})
+		roots = append(roots, skillRootMeta{filepath.Join(home, ".cursor", "skills"), "Cursor", "global"})
 		for _, p := range codexPluginSkillRoots(home) {
 			roots = append(roots, skillRootMeta{p, "Codex", "global"})
 		}
@@ -50,10 +57,12 @@ func (s *SkillsScanner) Scan(ctx context.Context, root string) (*ScannerResult, 
 			continue
 		}
 		for _, e := range entries {
-			if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
+			skillPath := filepath.Join(r.path, e.Name())
+			// Stat follows symlinks: skills are often linked in from elsewhere.
+			info, err := os.Stat(skillPath)
+			if err != nil || !info.IsDir() || strings.HasPrefix(e.Name(), ".") {
 				continue
 			}
-			skillPath := filepath.Join(r.path, e.Name())
 			if seen[skillPath] {
 				continue
 			}
@@ -87,7 +96,8 @@ func pluginSkillRoots(home string) []string {
 	}
 
 	var roots []string
-	for _, installs := range registry.Plugins {
+	for _, name := range slices.Sorted(maps.Keys(registry.Plugins)) {
+		installs := registry.Plugins[name]
 		if len(installs) == 0 {
 			continue
 		}
